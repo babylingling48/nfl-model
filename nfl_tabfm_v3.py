@@ -52,10 +52,10 @@ from weakest_link import weakest_link_features
 GAMES_URL = "https://github.com/nflverse/nfldata/raw/master/data/games.csv"
 
 CFG = dict(
-    load_from=2018,                       # warm-up seasons for rolling windows / Elo / ratings
-    train_from=2018,                      # first training season (tracking-era data)
+    load_from=2010,                       # warm-up seasons for rolling windows / Elo / ratings
+    train_from=2016,                      # first training season (tracking-era data)
     test_seasons=list(range(2020, 2026)),  # walk-forward folds: each trains on EARLIER seasons only
-    selection_max=2023,                   # choose groups on folds <= this; treat later folds as a one-time check
+    selection_max=2024,                   # choose groups on folds <= this; treat later folds as a one-time check
     use_pbp=True, use_luck=True, use_pace=True, use_penalties=True, use_player_level=True,
     use_availability=True, use_adjusted=True, use_stakes=True, use_referee=True, use_coaching=True,
     use_playlevel=True, use_weakest=True,
@@ -411,66 +411,39 @@ def main():
         print("\nDoes the WEAKEST unit add information beyond the AVERAGE of units?")
         compare(w_name, u_name, "units + weakest  vs  units only")
 
-    # ---- full model vs baselines and an ensemble
-    # allp = {name: walk_forward(df, features, f, seasons, tf) for name, f in fac.items()}
+    ---- full model vs baselines and an ensemble
+    allp = {name: walk_forward(df, features, f, seasons, tf) for name, f in fac.items()}
 
-    # m = allp["tabfm"].rename(columns={"p": "p_tabfm"})
-    # for name in ("logreg", "gbm"):
-    #     m = m.merge(allp[name].rename(columns={"p": f"p_{name}"}), on=["season", "game_id", "y"])
-    # m["p"] = m[["p_tabfm", "p_logreg", "p_gbm"]].mean(axis=1)
-    # print("\nChosen groups, walk-forward:")
-    # for name, col in (("TabFM", "p_tabfm"), ("Logistic regression", "p_logreg"), ("Gradient boosting", "p_gbm"),
-    #                   ("Ensemble (mean of 3)", "p")):
-    #     s_ = ev.score(m["y"], m[col])
-    #     print(f"  {name:22s} acc {s_['acc']:.3f} | logloss {s_['logloss']:.4f} | brier {s_['brier']:.4f}")
-    # vm = games[["game_id"]].assign(p_vegas=ev.vegas_prob(games)).dropna()
-    # mv = m.merge(vm, on="game_id")
-    # if len(mv):
-    #     print(f"  {'Vegas (no-vig moneyline)':22s} acc {np.mean((mv['p_vegas'] >= .5) == (mv['y'] == 1)):.3f} | "
-    #           f"logloss {ev.game_logloss(mv['y'], mv['p_vegas']).mean():.4f}   <- the benchmark to beat")
-
-    # # ---- optional: training-window length and a margin target
-    # if args.window_test:
-    #     print("\nTraining-window test (TabFM, chosen groups):")
-    #     for w in (3, 5, 8, None):
-    #         q = walk_forward(df, features, fac["tabfm"], seasons, tf, window=w)
-    #         s_ = ev.score(q["y"], q["p"])
-    #         print(f"  last {w if w else 'all'} seasons: logloss {s_['logloss']:.4f} acc {s_['acc']:.3f}")
-    # if args.margin:
-    #     try:
-    #         q = walk_forward(df, features, make_tabfm_regressor(), seasons, tf, target="margin", sd=cfg["margin_sd"])
-    #         s_ = ev.score(q["y"], q["p"])
-    #         print(f"\nMargin-target TabFM: acc {s_['acc']:.3f} | logloss {s_['logloss']:.4f}")
-    #     except Exception as e:
-    #         print(f"\n[margin] skipped: {e}")
-    allp = {
-        "logreg": walk_forward(df, features, fac["logreg"], seasons, tf),
-        "gbm": walk_forward(df, features, fac["gbm"], seasons, tf),
-    }
-
-    m = allp["gbm"].rename(columns={"p": "p_gbm"})
-
-    m = m.merge(
-        allp["logreg"].rename(columns={"p": "p_logreg"}),
-        on=["season", "game_id", "y"]
-    )
-
-    m["p"] = m[["p_logreg", "p_gbm"]].mean(axis=1)
-
+    m = allp["tabfm"].rename(columns={"p": "p_tabfm"})
+    for name in ("logreg", "gbm"):
+        m = m.merge(allp[name].rename(columns={"p": f"p_{name}"}), on=["season", "game_id", "y"])
+    m["p"] = m[["p_tabfm", "p_logreg", "p_gbm"]].mean(axis=1)
     print("\nChosen groups, walk-forward:")
-
-    for name, col in (
-        ("Logistic regression", "p_logreg"),
-        ("Gradient boosting", "p_gbm"),
-        ("Ensemble (mean of 2)", "p"),
-    ):
+    for name, col in (("TabFM", "p_tabfm"), ("Logistic regression", "p_logreg"), ("Gradient boosting", "p_gbm"),
+                      ("Ensemble (mean of 3)", "p")):
         s_ = ev.score(m["y"], m[col])
-        print(
-            f"  {name:22s} acc {s_['acc']:.3f} | "
-            f"logloss {s_['logloss']:.4f} | "
-            f"brier {s_['brier']:.4f}"
-        )
+        print(f"  {name:22s} acc {s_['acc']:.3f} | logloss {s_['logloss']:.4f} | brier {s_['brier']:.4f}")
+    vm = games[["game_id"]].assign(p_vegas=ev.vegas_prob(games)).dropna()
+    mv = m.merge(vm, on="game_id")
+    if len(mv):
+        print(f"  {'Vegas (no-vig moneyline)':22s} acc {np.mean((mv['p_vegas'] >= .5) == (mv['y'] == 1)):.3f} | "
+              f"logloss {ev.game_logloss(mv['y'], mv['p_vegas']).mean():.4f}   <- the benchmark to beat")
 
+    # ---- optional: training-window length and a margin target
+    if args.window_test:
+        print("\nTraining-window test (TabFM, chosen groups):")
+        for w in (3, 5, 8, None):
+            q = walk_forward(df, features, fac["tabfm"], seasons, tf, window=w)
+            s_ = ev.score(q["y"], q["p"])
+            print(f"  last {w if w else 'all'} seasons: logloss {s_['logloss']:.4f} acc {s_['acc']:.3f}")
+    if args.margin:
+        try:
+            q = walk_forward(df, features, make_tabfm_regressor(), seasons, tf, target="margin", sd=cfg["margin_sd"])
+            s_ = ev.score(q["y"], q["p"])
+            print(f"\nMargin-target TabFM: acc {s_['acc']:.3f} | logloss {s_['logloss']:.4f}")
+        except Exception as e:
+            print(f"\n[margin] skipped: {e}")
+    
     vm = games[["game_id"]].assign(
         p_vegas=ev.vegas_prob(games)
     ).dropna()
