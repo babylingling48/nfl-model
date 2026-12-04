@@ -52,8 +52,8 @@ from weakest_link import weakest_link_features
 GAMES_URL = "https://github.com/nflverse/nfldata/raw/master/data/games.csv"
 
 CFG = dict(
-    load_from=2016,                       # warm-up seasons for rolling windows / Elo / ratings
-    train_from=2016,                      # first training season (tracking-era data)
+    load_from=2018,                       # warm-up seasons for rolling windows / Elo / ratings
+    train_from=2018,                      # first training season (tracking-era data)
     test_seasons=list(range(2020, 2026)),  # walk-forward folds: each trains on EARLIER seasons only
     selection_max=2023,                   # choose groups on folds <= this; treat later folds as a one-time check
     use_pbp=True, use_luck=True, use_pace=True, use_penalties=True, use_player_level=True,
