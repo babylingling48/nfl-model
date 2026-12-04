@@ -412,24 +412,23 @@ def main():
         compare(w_name, u_name, "units + weakest  vs  units only")
 
     ---- full model vs baselines and an ensemble
-    allp = {}
+    tabfm_preds = walk_forward(
+    df,
+    features,
+    fac["tabfm"],
+    seasons,
+    tf)
 
-      for name, f in fac.items():
-        print(f"\nRUNNING MODEL: {name}")
-        allp[name] = walk_forward(df, features, f, seasons, tf)
-        print(f"FINISHED MODEL: {name}")
-    print("\nModels actually returned:")
-    print(allp.keys())
-
-    m = allp["tabfm"].rename(columns={"p": "p_tabfm"})
-    for name in ("logreg", "gbm"):
-        m = m.merge(allp[name].rename(columns={"p": f"p_{name}"}), on=["season", "game_id", "y"])
-    m["p"] = m[["p_tabfm", "p_logreg", "p_gbm"]].mean(axis=1)
     print("\nChosen groups, walk-forward:")
-    for name, col in (("TabFM", "p_tabfm"), ("Logistic regression", "p_logreg"), ("Gradient boosting", "p_gbm"),
-                      ("Ensemble (mean of 3)", "p")):
-        s_ = ev.score(m["y"], m[col])
-        print(f"  {name:22s} acc {s_['acc']:.3f} | logloss {s_['logloss']:.4f} | brier {s_['brier']:.4f}")
+
+    s_ = ev.score(tabfm_preds["y"], tabfm_preds["p"])
+
+    print(
+      f"  {'TabFM':22s} "
+      f"acc {s_['acc']:.3f} | "
+      f"logloss {s_['logloss']:.4f} | "
+      f"brier {s_['brier']:.4f}"
+    )
     vm = games[["game_id"]].assign(p_vegas=ev.vegas_prob(games)).dropna()
     mv = m.merge(vm, on="game_id")
     if len(mv):
