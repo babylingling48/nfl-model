@@ -1,0 +1,333 @@
+"""
+Leak‑safe NFL prediction model using Google TabFM + Pinnacle closing lines.
+
+This file fully replaces nfl_tabfm_v2.py.
+It integrates:
+    • leak‑safe rolling form
+    • leak‑safe coaching ratings
+    • leak‑safe availability (snaps + injuries + QB)
+    • leak‑safe weather
+    • play‑by‑play EPA
+    • player‑level features (NGS + PFR + coverage)
+    • Pinnacle closing lines (spread + moneyline)
+    • walk‑forward backtesting
+    • Pinnacle edge simulation
+    • weekly predictions
+
+Requires:
+    leakage_safe.py
+    context_features.py
+    availability.py
+    pbp_features.py
+    player_features.py
+    weather.py
+    coordinators.csv (optional)
+    pinnacle_lines.csv (your Pinnacle closing lines)
+"""
+
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from leakage_safe import POST_GAME_COLUMNS, assert_no_forbidden, lagged_rolling
+from context_features import norm_team, team_game_long, context_features, coach_features
+
+# ----------------------------------------------------------------------------- config
+GAMES_URL = "https://github.com/nflverse/nfldata/raw/master/data/games.csv"
+PINNACLE_LINES_CSV = "pinnacle_lines.csv"
+
+LOAD_FROM = 2010
+TRAIN_FROM = 2016
+TEST_SEASONS = list(range(2020, 2026))
+SELECTION_SEASONS = [s for s in TEST_SEASONS if s <= 2023]
+FINAL_SEASONS = [s for s in TEST_SEASONS if s > 2023]
+
+USE_PBP = True
+USE_PLAYER_LEVEL = True
+USE_AVAILABILITY = True
+USE_COACHING = True
+USE_WEATHER = True
+USE_MARKET = True
+COORDINATORS_CSV = "coordinators.csv"
+WINDOWS = (5, 16)
+
+# ----------------------------------------------------------------------------- Pinnacle integration
+def load_pinnacle_lines(path=PINNACLE_LINES_CSV):
+    lines = pd.read_csv(path)
+    lines["game_id"] = lines["game_id"].astype(str)
+    return lines
+
+
+def pinnacle_implied_prob(row):
+    """Convert Pinnacle moneylines to implied home/away win probabilities (vig removed)."""
+    def ml_to_prob(ml):
+        if pd.isna(ml):
+            return np.nan
+        ml = float(ml)
+        if ml > 0:
+            return 100.0 / (ml + 100.0)
+        else:
+            return -ml / (-ml + 100.0)
+
+    ph = ml_to_prob(row.get("moneyline_home"))
+    pa = ml_to_prob(row.get("moneyline_away"))
+    if np.isnan(ph) or np.isnan(pa) or ph + pa <= 0:
+        return np.nan, np.nan
+    total = ph + pa
+    return ph / total, pa / total
+
+
+def add_pinnacle_probs(df):
+    """Attach Pinnacle implied probabilities to the main dataset."""
+    ph, pa = zip(*df.apply(pinnacle_implied_prob, axis=1))
+    df["pinn_home_prob"] = np.array(ph, dtype=float)
+    df["pinn_away_prob"] = np.array(pa, dtype=float)
+    return df
+
+
+# ----------------------------------------------------------------------------- load games
+def load_games():
+    g = pd.read_csv(GAMES_URL)
+    g["game_id"] = g["game_id"].astype(str)
+    g = g[g["season"] >= LOAD_FROM].copy()
+    g["gameday"] = pd.to_datetime(g["gameday"])
+
+    for c in ("home_team", "away_team"):
+        g[c] = norm_team(g[c])
+
+    for c in ("home_coach", "away_coach", "roof", "surface", "gametime", "location"):
+        if c not in g.columns:
+            g[c] = np.nan
+
+    try:
+        lines = load_pinnacle_lines()
+        g = g.merge(lines, on="game_id", how="left")
+    except Exception as e:
+        print(f"[market] Pinnacle lines not found ({e})")
+
+    return g.reset_index(drop=True)
+
+
+# ----------------------------------------------------------------------------- build dataset
+def build_dataset(games):
+    seasons = range(LOAD_FROM, int(games["season"].max()) + 1)
+    tg = team_game_long(games)
+    stat_cols = ["pf", "pa", "margin", "win"]
+
+    pbp_raw = None
+    if USE_PBP or USE_AVAILABILITY:
+        import nflreadpy as nfl
+        pbp_raw = nfl.load_pbp(list(seasons)).to_pandas()
+
+    if USE_PBP:
+        import pbp_features
+        epa = pbp_features.load_team_game_epa(seasons)
+        epa["team"] = norm_team(epa["team"])
+        tg = tg.merge(epa, on=["game_id", "team"], how="left")
+        stat_cols += pbp_features.STAT_COLS
+
+    pbp_stat_cols = [c for c in stat_cols if c not in ("pf", "pa", "margin", "win")]
+
+    player_stat_cols = []
+    if USE_PLAYER_LEVEL:
+        import player_features
+        pl = player_features.build_player_level_features(seasons, games)
+        pl["team"] = norm_team(pl["team"])
+        player_stat_cols = [c for c in pl.columns if c not in ("game_id", "team", "season", "week")]
+        tg = tg.merge(pl.drop(columns=["season", "week"], errors="ignore"), on=["game_id", "team"], how="left")
+        stat_cols += player_stat_cols
+
+    roll = lagged_rolling(tg, "team", stat_cols, windows=WINDOWS)
+    rolled = lambda cols: [f"{c}_r{w}" for c in cols for w in WINDOWS]
+
+    coach_cols = []
+    if USE_COACHING:
+        roll = coach_features(roll, COORDINATORS_CSV)
+        coach_cols = [c for c in ("hc_rating", "hc_tenure", "dc_rating", "oc_rating") if c in roll.columns]
+
+    avail_cols = []
+    if USE_AVAILABILITY:
+        from availability import build_availability, load_availability_inputs
+        snaps, inj, xw = load_availability_inputs(seasons)
+        av = build_availability(games, snaps, inj, xw, pbp=pbp_raw)
+        roll = roll.merge(av, on=["game_id", "team"], how="left")
+        avail_cols = [c for c in av.columns if c not in ("game_id", "team")]
+
+    side_cols = rolled(stat_cols) + coach_cols + avail_cols
+    H = roll[["game_id", "team"] + side_cols].rename(columns={c: f"{c}_h" for c in side_cols})
+    A = roll[["game_id", "team"] + side_cols].rename(columns={c: f"{c}_a" for c in side_cols})
+
+    df = games.merge(H, left_on=["game_id", "home_team"], right_on=["game_id", "team"]).drop(columns="team")
+    df = df.merge(A, left_on=["game_id", "away_team"], right_on=["game_id", "team"]).drop(columns="team")
+
+    def diff(c):
+        df[f"d_{c}"] = df[f"{c}_h"] - df[f"{c}_a"]
+        return f"d_{c}"
+
+    groups = {}
+    groups["form"] = [diff(c) for c in rolled(["pf", "pa", "margin", "win"])]
+    groups["pbp"] = [diff(c) for c in rolled(pbp_stat_cols)]
+
+    if USE_PBP:
+        for w in WINDOWS:
+            df[f"exp_epa_h_r{w}"] = (df[f"off_epa_r{w}_h"] + df[f"def_epa_r{w}_a"]) / 2
+            df[f"exp_epa_a_r{w}"] = (df[f"off_epa_r{w}_a"] + df[f"def_epa_r{w}_h"]) / 2
+            df[f"d_exp_epa_r{w}"] = df[f"exp_epa_h_r{w}"] - df[f"exp_epa_a_r{w}"]
+            groups["pbp"].append(f"d_exp_epa_r{w}")
+
+    groups["player"] = [diff(c) for c in rolled(player_stat_cols)]
+    groups["coach"] = [diff(c) for c in coach_cols]
+
+    avail = []
+    for c in avail_cols:
+        if c == "qb_epa_prior":
+            avail.append(diff(c))
+        avail += [f"{c}_h", f"{c}_a"]
+    groups["avail"] = avail
+
+    ctx = context_features(games)
+    df = df.merge(ctx, on="game_id", how="left")
+    groups["context"] = ["elo_diff", "rest_diff", "short_week_h", "short_week_a", "bye_h", "bye_a",
+                         "primetime", "div_game", "grass", "altitude", "neutral",
+                         "travel_km_away", "tz_shift_away"]
+
+    if USE_WEATHER:
+        from weather import get_game_weather
+        wx = get_game_weather(games).rename(columns={"temp": "wx_temp", "wind": "wx_wind", "precip": "wx_precip"})
+        df = df.merge(wx, on="game_id", how="left")
+        df["wx_temp"] = df["wx_temp"].fillna(60.0)
+        df["wx_wind"] = df["wx_wind"].fillna(5.0)
+        df["wx_precip"] = df["wx_precip"].fillna(0.0)
+        groups["weather"] = ["wx_temp", "wx_wind", "wx_precip", "is_dome"]
+
+    df = add_pinnacle_probs(df)
+    if USE_MARKET:
+        groups["market"] = ["spread_line", "pinn_home_prob"]
+
+    df["home_win"] = np.where(df["home_score"].isna(), np.nan, (df["result"] > 0).astype(float))
+    groups = {k: [c for c in v if c in df.columns] for k, v in groups.items() if v}
+    return df, groups, stat_cols
+
+
+# ----------------------------------------------------------------------------- evaluation
+def walk_forward(df, features, make_model, test_seasons):
+    """Expanding window by season: each fold trains on seasons BEFORE the test season only."""
+    done = df[df["home_win"].notna() & (df["result"] != 0)]
+    out = []
+    for s in test_seasons:
+        tr = done[(done["season"] >= TRAIN_FROM) & (done["season"] < s)]
+        te = done[done["season"] == s]
+        if tr.empty or te.empty:
+            continue
+        Xtr = tr[features].fillna(0.0).to_numpy(dtype=np.float32)
+        Xte = te[features].fillna(0.0).to_numpy(dtype=np.float32)
+        model = make_model()
+        model.fit(Xtr, tr["home_win"].astype(int).to_numpy())
+        p = model.predict_proba(Xte)[:, 1]
+        out.append(pd.DataFrame({"season": s, "game_id": te["game_id"].to_numpy(),
+                                 "y": te["home_win"].astype(int).to_numpy(), "p": p}))
+    return pd.concat(out, ignore_index=True)
+
+
+def score(preds):
+    p = np.clip(preds["p"], 1e-4, 1 - 1e-4)
+    return {"n": len(preds), "acc": accuracy_score(preds["y"], p >= 0.5),
+            "logloss": log_loss(preds["y"], p), "brier": brier_score_loss(preds["y"], p)}
+
+
+def betting_edge(df, preds):
+    """Model vs Pinnacle: edge = model_home_prob - Pinnacle implied home prob."""
+    out = preds.merge(df[["game_id", "pinn_home_prob"]], on="game_id", how="left")
+    out = out.dropna(subset=["pinn_home_prob"])
+    out["edge"] = out["p"] - out["pinn_home_prob"]
+    return out
+
+
+def simulate_bets(edges, threshold=0.03):
+    """
+    Simple flat-stake simulation:
+      bet home if edge >= threshold
+      bet away if edge <= -threshold
+    """
+    bets = edges[edges["edge"].abs() >= threshold].copy()
+    if bets.empty:
+        return 0.0, 0, bets
+    bets["bet_home"] = bets["edge"] > 0
+    bets["won"] = (bets["bet_home"] & (bets["y"] == 1)) | (~bets["bet_home"] & (bets["y"] == 0))
+    roi = bets["won"].mean()
+    return roi, len(bets), bets
+
+
+def predict_week_with_pinnacle(df, features, week, tabfm_model):
+    """Weekly predictions with Pinnacle context attached."""
+    up = df[(df["week"] == week) & df["home_score"].isna()].copy()
+    if up.empty:
+        print(f"[predict] No upcoming games found for week {week}")
+        return pd.DataFrame()
+
+    hist = df[df["home_win"].notna() & (df["season"] >= TRAIN_FROM)].copy()
+    from tabfm import TabFMClassifier
+    clf = TabFMClassifier(model=tabfm_model)
+    Xtr = hist[features].fillna(0.0).to_numpy(dtype=np.float32)
+    ytr = hist["home_win"].astype(int).to_numpy()
+    clf.fit(Xtr, ytr)
+
+    Xup = up[features].fillna(0.0).to_numpy(dtype=np.float32)
+    pr = clf.predict_proba(Xup)[:, 1]
+
+    out = up[["game_id", "season", "week", "away_team", "home_team",
+              "pinn_home_prob", "spread_line", "moneyline_home", "moneyline_away"]].copy()
+    out["model_home_prob"] = pr
+    out["edge"] = out["model_home_prob"] - out["pinn_home_prob"]
+    out["pick"] = np.where(out["model_home_prob"] >= 0.5, out["home_team"], out["away_team"])
+    return out.sort_values(["season", "week", "game_id"])
+
+
+# ----------------------------------------------------------------------------- main
+def main():
+    from tabfm import TabFMClassifier
+    from tabfm import tabfm_v1_0_0_pytorch as tabfm_v1_0_0
+
+    games = load_games()
+    df, groups, stat_cols = build_dataset(games)
+
+    forbidden = POST_GAME_COLUMNS | set(stat_cols)
+    all_features = [c for g in groups.values() for c in g]
+    assert_no_forbidden(all_features, forbidden)
+
+    tabfm_model = tabfm_v1_0_0.load(model_type="classification")
+    make_tabfm = lambda: TabFMClassifier(model=tabfm_model)
+    make_lr = lambda: make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, C=0.1))
+
+    # ---- full model vs baselines (walk-forward, all folds)
+    features = all_features
+    preds_all = walk_forward(df, features, make_tabfm, TEST_SEASONS)
+    s = score(preds_all)
+    print(f"TabFM walk-forward: acc={s['acc']:.3f} | logloss={s['logloss']:.4f} | brier={s['brier']:.4f} | n={s['n']}")
+
+    # ---- logistic regression baseline
+    s_lr = score(walk_forward(df, features, make_lr, TEST_SEASONS))
+    print(f"Logistic regression: acc={s_lr['acc']:.3f} | logloss={s_lr['logloss']:.4f} | brier={s_lr['brier']:.4f} | n={s_lr['n']}")
+
+    # ---- Pinnacle edge simulation
+    edges = betting_edge(df, preds_all)
+    roi, n_bets, bets = simulate_bets(edges, threshold=0.03)
+    print(f"Pinnacle edge simulation: ROI={roi:.3f} over {n_bets} bets (threshold 3% edge)")
+
+    # ---- upcoming games: weekly Pinnacle-based predictions
+    upcoming = df[df["home_score"].isna() & (df["gameday"] >= pd.Timestamp.today().normalize())]
+    if len(upcoming):
+        next_week = int(upcoming["week"].min())
+        res = predict_week_with_pinnacle(df, features, next_week, tabfm_model)
+        if len(res):
+            print(f"\nUpcoming games (week {next_week}) with Pinnacle and TabFM:")
+            print(res.to_string(index=False))
+    else:
+        print("\nNo upcoming games found for prediction.")
+
+
+if __name__ == "__main__":
+    main()

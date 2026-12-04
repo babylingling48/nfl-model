@@ -1,0 +1,7 @@
+team,season,role,name,from_week,to_week
+# Rename to coordinators.csv. One row per coordinator per team-season (OC and DC).
+# from_week / to_week are optional: leave blank for the whole season, fill them for mid-season changes.
+# Use the SAME spelling of a person's name in every row so ratings follow him across teams.
+# Format example only (verify the years yourself before using it):
+# KC,2019,DC,Steve Spagnuolo,,
+# Sources: each team-season page on Pro-Football-Reference or Wikipedia lists the coordinators.
