@@ -412,7 +412,14 @@ def main():
         compare(w_name, u_name, "units + weakest  vs  units only")
 
     ---- full model vs baselines and an ensemble
-    allp = {name: walk_forward(df, features, f, seasons, tf) for name, f in fac.items()}
+    allp = {}
+
+      for name, f in fac.items():
+        print(f"\nRUNNING MODEL: {name}")
+        allp[name] = walk_forward(df, features, f, seasons, tf)
+        print(f"FINISHED MODEL: {name}")
+    print("\nModels actually returned:")
+    print(allp.keys())
 
     m = allp["tabfm"].rename(columns={"p": "p_tabfm"})
     for name in ("logreg", "gbm"):
