@@ -392,7 +392,6 @@ def main():
         print(f"STARTING: {name}")
         preds = walk_forward(df, cols, fac["tabfm"], seasons, tf)
         print(
-        print(
         f"FINISHED: {name} "
         f"({time.time()-t0:.1f}s)"
     )
