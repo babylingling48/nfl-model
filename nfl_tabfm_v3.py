@@ -481,7 +481,7 @@ def main():
 
 
     # ---- upcoming games: refit on everything completed, ensemble the three models
-    up = df[df["is_upcoming"] == 1].copy()
+up = df[df["is_upcoming"] == 1].copy()
 
     import json
 
