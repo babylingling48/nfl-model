@@ -479,11 +479,7 @@ def main():
         ).round(3).to_string()
     )
 
-
-    # ---- upcoming games: refit on everything completed, ensemble the three models
-up = df[df["is_upcoming"] == 1].copy()
-
-    import json
+import json
 
 def prob_to_american(prob):
     prob = max(min(float(prob), 0.9999), 0.0001)
