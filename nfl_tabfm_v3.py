@@ -436,7 +436,7 @@ def main():
     fac["tabfm"],
     seasons,
     tf)
-
+    print(tabfm_preds.columns.tolist())
     print("\nChosen groups, walk-forward:")
     m = tabfm_preds.copy()
     s_ = ev.score(tabfm_preds["y"], tabfm_preds["p"])
@@ -469,10 +469,10 @@ def main():
             print(f"\n[margin] skipped: {e}")
     
     vm = games[["game_id"]].assign(
-        p_vegas=ev.vegas_prob(games)
+    p_vegas=ev.vegas_prob(games)
     ).dropna()
 
-    mv = m.merge(vm, on="game_id")
+    mv = tabfm_preds.merge(vm, on="game_id")
 
     if len(mv):
         print(
@@ -482,7 +482,7 @@ def main():
             f"<- the benchmark to beat"
         )
 
-    cal = ev.platt_walk_forward(m[["season", "y", "p"]])
+    cal = ev.platt_walk_forward(tabfm_preds[["season", "y", "p"]])
 
     print(
         f"\nEnsemble logloss raw "
