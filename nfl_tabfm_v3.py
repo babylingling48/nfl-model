@@ -318,7 +318,7 @@ def leak_screen(df, features, warn_auc=0.80):
 def make_factories():
     from tabfm import TabFMClassifier
     from tabfm import tabfm_v1_0_0_pytorch as tabfm_v1_0_0
-    tabfm = tabfm_v1_0_0.load(model_type="classification")          # loaded once, reused for every fit
+    tabfm = tabfm_v1_0_0.load(model_type="classification",device = "cuda")          # loaded once, reused for every fit
     return {
         "tabfm": lambda: TabFMClassifier(model=tabfm),
         "logreg": lambda: make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, C=0.1)),
@@ -334,7 +334,7 @@ def make_tabfm_regressor():
     Reg = getattr(tabfm, "TabFMRegressor", None)
     if Reg is None:
         raise RuntimeError("tabfm.TabFMRegressor not found -- check the TabFM docs for the regression interface")
-    model = tabfm_v1_0_0.load(model_type="regression")
+    model = tabfm_v1_0_0.load(model_type="regression", device = "cuda")
     return lambda: Reg(model=model)
 
 
