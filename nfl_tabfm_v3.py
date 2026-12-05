@@ -362,6 +362,17 @@ def main():
     print(f"\n{len(all_features)} features in {len(groups)} groups: " + ", ".join(f"{k}({len(v)})" for k, v in groups.items()))
 
     fac = make_factories()
+    mdl = fac["tabfm"]()
+
+    try:
+        print(
+            "TABFM DEVICE:",
+            next(
+                mdl.model.parameters()
+            ).device
+        )
+    except Exception as e:
+        print(e)
     seasons, tf = cfg["test_seasons"], cfg["train_from"]
 
     # ---- ablation: base = form + context, add one group at a time (TabFM).
