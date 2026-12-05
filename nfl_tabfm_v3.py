@@ -438,7 +438,7 @@ def main():
     tf)
 
     print("\nChosen groups, walk-forward:")
-
+    m = tabfm_preds.copy()
     s_ = ev.score(tabfm_preds["y"], tabfm_preds["p"])
 
     print(
