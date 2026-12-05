@@ -387,7 +387,14 @@ def main():
     print(f"\n{'feature set':58s} {'sel logloss':>12s} {'sel acc':>8s} {'final logloss':>14s} {'final acc':>10s}")
     for name, gl in sets.items():
         cols = [c for g in gl for c in groups[g]]
+        import time
+        t0 = time.time()
         preds = walk_forward(df, cols, fac["tabfm"], seasons, tf)
+        print(
+        "walk_forward took",
+        round(time.time() - t0, 1),
+        "seconds"
+    )
         results[name] = preds
         s_, f_ = pick_scores(preds, cfg)
         print(f"{name:58s} {s_['logloss']:12.4f} {s_['acc']:8.3f} {f_['logloss']:14.4f} {f_['acc']:10.3f}")
