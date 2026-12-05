@@ -60,7 +60,7 @@ CFG = dict(
     use_availability=True, use_adjusted=True, use_stakes=True, use_referee=True, use_coaching=True,
     use_playlevel=True, use_weakest=True,
     playlevel_min_weight=PL_MIN_WEIGHT,   # decayed plays needed before play-level ratings are trusted
-    use_weather=True, use_market=FALSE,    # use_market=False -> market-free model
+    use_weather=True, use_market=False,    # use_market=False -> market-free model
     coordinators_csv="coordinators.csv",
     final_groups=None,                    # e.g. ["form", "context", "adjusted"] to override the automatic choice
     margin_sd=13.5,                       # NFL margin spread, used to turn a margin forecast into a win probability
