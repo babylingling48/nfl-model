@@ -483,22 +483,100 @@ def main():
     # ---- upcoming games: refit on everything completed, ensemble the three models
     up = df[df["is_upcoming"] == 1].copy()
 
-    if len(up):
-        next_week = up["week"].min()
-        up = up[up["week"] == next_week].copy()
-        done = df[df["home_win"].notna() & (df["result"] != 0) & (df["season"] >= tf)]
-        Xh = done[features].fillna(0.0).to_numpy(dtype=np.float32)
-        Xu = up[features].fillna(0.0).to_numpy(dtype=np.float32)
-        ps = []
-        for f in (fac["logreg"], fac["gbm"]):
-            mdl = f()
-            mdl.fit(Xh, done["home_win"].astype(int).to_numpy())
-            ps.append(mdl.predict_proba(Xu)[:, 1])
-        res = up[["gameday", "week", "away_team", "home_team"]].copy()
-        res["home_win_prob"] = np.mean(ps, axis=0).round(3)
-        res["pick"] = np.where(res["home_win_prob"] >= 0.5, res["home_team"], res["away_team"])
-        print("\nUpcoming games (predict only the NEXT week: later weeks lack fresh snap/injury data):")
-        print(res.sort_values("gameday").to_string(index=False))
+    import json
+
+def prob_to_american(prob):
+    prob = max(min(float(prob), 0.9999), 0.0001)
+
+    if prob >= 0.5:
+        return int(round(-(prob / (1 - prob)) * 100))
+    else:
+        return int(round(((1 - prob) / prob) * 100))
+
+# ---- upcoming games
+
+up = df[df["is_upcoming"] == 1].copy()
+
+if len(up):
+
+    next_week = up["week"].min()
+    up = up[up["week"] == next_week].copy()
+
+    done = df[
+        df["home_win"].notna()
+        & (df["result"] != 0)
+        & (df["season"] >= tf)
+    ]
+
+    Xh = done[features].fillna(0.0).to_numpy(dtype=np.float32)
+    Xu = up[features].fillna(0.0).to_numpy(dtype=np.float32)
+
+    ps = []
+
+    for f in (fac["tabfm"],):
+
+        mdl = f()
+
+        mdl.fit(
+            Xh,
+            done["home_win"].astype(int).to_numpy()
+        )
+
+        ps.append(
+            mdl.predict_proba(Xu)[:, 1]
+        )
+
+    res = up[
+        [
+            "gameday",
+            "week",
+            "away_team",
+            "home_team"
+        ]
+    ].copy()
+
+    res["home_win_prob"] = np.mean(ps, axis=0)
+    res["away_win_prob"] = 1 - res["home_win_prob"]
+
+    export = []
+
+    for _, r in res.iterrows():
+
+        export.append({
+            "game": f"{r['away_team']} @ {r['home_team']}",
+
+            "away_team": r["away_team"],
+            "home_team": r["home_team"],
+
+            "away_win_probability":
+                round(
+                    float(r["away_win_prob"]) * 100,
+                    1
+                ),
+
+            "home_win_probability":
+                round(
+                    float(r["home_win_prob"]) * 100,
+                    1
+                ),
+
+            "away_moneyline":
+                f"{prob_to_american(r['away_win_prob']):+d}",
+
+            "home_moneyline":
+                f"{prob_to_american(r['home_win_prob']):+d}"
+        })
+
+    with open(
+        "predictions.json",
+        "w"
+    ) as f:
+
+        json.dump(
+            export,
+            f,
+            indent=4
+        )
 
 
 if __name__ == "__main__":
