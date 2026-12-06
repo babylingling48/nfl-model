@@ -1,1 +1,80 @@
-🏈 NFL Model Predictions
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>NFL Model Predictions</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    max-width: 1000px;
+    margin: auto;
+    padding: 20px;
+    background: #f4f4f4;
+}
+
+h1 {
+    text-align: center;
+}
+
+.card {
+    background: white;
+    padding: 15px;
+    margin: 15px 0;
+    border-radius: 10px;
+    box-shadow: 0 2px 5px rgba(0,0,0,.1);
+}
+
+.favorite {
+    color: green;
+    font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🏈 NFL Model Predictions</h1>
+
+<div id="games"></div>
+
+<script>
+
+fetch("predictions.json")
+.then(response => response.json())
+.then(data => {
+
+    const container = document.getElementById("games");
+
+    data.forEach(game => {
+
+        const awayFav =
+            game.away_win_probability >
+            game.home_win_probability;
+
+        container.innerHTML += `
+            <div class="card">
+
+                <h2>${game.game}</h2>
+
+                <p class="${awayFav ? 'favorite' : ''}">
+                    ${game.away_team}
+                    (${game.away_win_probability}%)
+                    ML ${game.away_moneyline}
+                </p>
+
+                <p class="${!awayFav ? 'favorite' : ''}">
+                    ${game.home_team}
+                    (${game.home_win_probability}%)
+                    ML ${game.home_moneyline}
+                </p>
+
+            </div>
+        `;
+    });
+});
+
+</script>
+
+</body>
+</html>
