@@ -1,0 +1,119 @@
+[
+    {
+        "game": "DET @ ATL",
+        "away_team": "DET",
+        "home_team": "ATL",
+        "away_win_probability": 77.2,
+        "home_win_probability": 22.8,
+        "away_moneyline": "-339",
+        "home_moneyline": "+339"
+    },
+    {
+        "game": "JAX @ CHI",
+        "away_team": "JAX",
+        "home_team": "CHI",
+        "away_win_probability": 49.9,
+        "home_win_probability": 50.1,
+        "away_moneyline": "+100",
+        "home_moneyline": "-100"
+    },
+    {
+        "game": "CIN @ CLE",
+        "away_team": "CIN",
+        "home_team": "CLE",
+        "away_win_probability": 76.5,
+        "home_win_probability": 23.5,
+        "away_moneyline": "-325",
+        "home_moneyline": "+325"
+    },
+    {
+        "game": "GB @ NO",
+        "away_team": "GB",
+        "home_team": "NO",
+        "away_win_probability": 61.1,
+        "home_win_probability": 38.9,
+        "away_moneyline": "-157",
+        "home_moneyline": "+157"
+    },
+    {
+        "game": "SF @ NYG",
+        "away_team": "SF",
+        "home_team": "NYG",
+        "away_win_probability": 75.8,
+        "home_win_probability": 24.2,
+        "away_moneyline": "-313",
+        "home_moneyline": "+313"
+    },
+    {
+        "game": "LAC @ TB",
+        "away_team": "LAC",
+        "home_team": "TB",
+        "away_win_probability": 30.4,
+        "home_win_probability": 69.6,
+        "away_moneyline": "+229",
+        "home_moneyline": "-229"
+    },
+    {
+        "game": "WAS @ TEN",
+        "away_team": "WAS",
+        "home_team": "TEN",
+        "away_win_probability": 66.6,
+        "home_win_probability": 33.4,
+        "away_moneyline": "-199",
+        "home_moneyline": "+199"
+    },
+    {
+        "game": "PHI @ ARI",
+        "away_team": "PHI",
+        "home_team": "ARI",
+        "away_win_probability": 59.2,
+        "home_win_probability": 40.8,
+        "away_moneyline": "-145",
+        "home_moneyline": "+145"
+    },
+    {
+        "game": "MIA @ DEN",
+        "away_team": "MIA",
+        "home_team": "DEN",
+        "away_win_probability": 16.0,
+        "home_win_probability": 84.0,
+        "away_moneyline": "+524",
+        "home_moneyline": "-524"
+    },
+    {
+        "game": "CAR @ MIN",
+        "away_team": "CAR",
+        "home_team": "MIN",
+        "away_win_probability": 37.5,
+        "home_win_probability": 62.5,
+        "away_moneyline": "+167",
+        "home_moneyline": "-167"
+    },
+    {
+        "game": "BUF @ NE",
+        "away_team": "BUF",
+        "home_team": "NE",
+        "away_win_probability": 68.5,
+        "home_win_probability": 31.5,
+        "away_moneyline": "-217",
+        "home_moneyline": "+217"
+    },
+    {
+        "game": "HOU @ PIT",
+        "away_team": "HOU",
+        "home_team": "PIT",
+        "away_win_probability": 51.8,
+        "home_win_probability": 48.2,
+        "away_moneyline": "-107",
+        "home_moneyline": "+107"
+    },
+    {
+        "game": "DAL @ SEA",
+        "away_team": "DAL",
+        "home_team": "SEA",
+        "away_win_probability": 41.8,
+        "home_win_probability": 58.2,
+        "away_moneyline": "+139",
+        "home_moneyline": "-139"
+    }
+]
